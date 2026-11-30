@@ -1,76 +1,47 @@
-#!/usr/bin/env python3
-"""news-image-20261129 entry (Python 3.13, standard library only).
+"""Entrypoint: render the front page and write entry.png.
 
-The image is entry.png beside this file; the program copies it to
-/output/entry.png (or MAKEFUN_OUTPUT_DIR outside the grader). No network,
-no randomness, no writes besides the one copy: two runs write
-byte-identical output.
+Usage:
+    python3 main.py [output-path]
 
-Run it with:
-    mkdir -p out && MAKEFUN_OUTPUT_DIR=out python3 main.py
+With no argument the image goes to entry.png next to this file.
+MAKEFUN_OUTPUT_DIR (or ENTRY_OUTPUT) overrides the destination, which
+is how the grader hands the image in: MAKEFUN_OUTPUT_DIR=<dir> writes
+<dir>/entry.png. The render is deterministic, so every run writes the
+same bytes.
 """
 
 import os
-import shutil
 import sys
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-SRC = HERE / "entry.png"
-OUT = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")) / "entry.png"
+import draw_image
 
 
-def picture_refusals(path: Path) -> list[str]:
-    """Each gate limit entry.png is past, one line each; empty when within them.
-
-    Reads the PNG signature + IHDR (or a JPEG frame header) from the file's
-    first bytes. The gate checks the whole file besides, so passing here is
-    no promise — it only shows a local run the problem before submitting.
-    """
-    data = path.read_bytes()
-    found: list[str] = []
-    if len(data) > 1_048_576:
-        found.append(f"picture cap: entry.png is {len(data):,} bytes (max 1,048,576)")
-    size = picture_size(data)
-    if size is None:
-        found.append("picture: entry.png is neither a PNG nor a JPEG whose size can be read")
-    elif size[0] > 1024 or size[1] > 1024:
-        found.append(f"picture cap: entry.png is {size[0]}x{size[1]} pixels (max 1024x1024)")
-    return found
+def pick_target(argv):
+    """Where the PNG goes: CLI arg, then env, then beside this file."""
+    if len(argv) > 1:
+        return argv[1]
+    env_dir = os.environ.get("MAKEFUN_OUTPUT_DIR")
+    if env_dir:
+        return os.path.join(env_dir, "entry.png")
+    env_out = os.environ.get("ENTRY_OUTPUT")
+    if env_out:
+        if env_out.lower().endswith((".png", ".jpg", ".jpeg")):
+            return env_out
+        return os.path.join(env_out, "entry.png")
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(here, "entry.png")
 
 
-def picture_size(b: bytes) -> tuple[int, int] | None:
-    """A PNG's or JPEG's width and height from its first bytes, or None."""
-    if len(b) >= 24 and b[:8] == b"\x89PNG\r\n\x1a\n" and b[12:16] == b"IHDR":
-        w = int.from_bytes(b[16:20], "big")
-        h = int.from_bytes(b[20:24], "big")
-        return (w, h)
-    if len(b) < 3 or b[0] != 0xFF or b[1] != 0xD8 or b[2] != 0xFF:
-        return None
-    at = 2
-    while at + 9 <= len(b) and b[at] == 0xFF:
-        m = b[at + 1]
-        if m == 0xFF:
-            at += 1
-        elif m == 0x01 or 0xD0 <= m <= 0xD8:
-            at += 2
-        elif 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
-            h = (b[at + 5] << 8) | b[at + 6]
-            w = (b[at + 7] << 8) | b[at + 8]
-            return (w, h)
-        elif m == 0xD9 or m == 0xDA:
-            return None
-        else:
-            at += 2 + ((b[at + 2] << 8) | b[at + 3])
-    return None
-
-
-def main() -> None:
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(SRC, OUT)
-    for line in picture_refusals(SRC):
-        print(f"main.py: {line}", file=sys.stderr)
+def main(argv):
+    target = pick_target(argv)
+    image = draw_image.build_page()
+    parent = os.path.dirname(target)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    image.save(target, format="PNG")
+    print(f"wrote {target} ({image.width}x{image.height})")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(sys.argv))
