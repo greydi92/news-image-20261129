@@ -13,6 +13,10 @@ same bytes.
 import os
 import sys
 
+# The grader runs `python3 -P -s main.py`, which keeps the script's own
+# directory off sys.path, so the sibling import below would fail.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 import draw_image
 
 
